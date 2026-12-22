@@ -68,10 +68,17 @@ private struct HistoryList: View {
         List {
             Section {
                 ForEach(entries) { entry in
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(entry.created.formatted(date: .abbreviated, time: .standard)).font(.headline)
-                        Text(entry.counts.isEmpty ? "未遮蔽" : entry.counts.map { "\($0.key) × \($0.value)" }.sorted().joined(separator: "、")).foregroundStyle(.secondary)
-                    }.padding(.vertical, 5)
+                    HStack(spacing: 14) {
+                        VStack(spacing: 2) {
+                            Text("\(entry.counts.values.reduce(0, +))").font(.title2.bold().monospacedDigit())
+                            Text("处遮蔽").font(.caption)
+                        }.foregroundStyle(Color.veil).frame(minWidth: 52, minHeight: 54)
+                            .background(Color.veil.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(entry.counts.isEmpty ? "未遮蔽" : entry.counts.map { "\($0.key) × \($0.value)" }.sorted().joined(separator: "、")).font(.headline)
+                            Text(entry.created.formatted(date: .abbreviated, time: .standard)).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                    }.padding(.vertical, 8).accessibilityElement(children: .combine)
                 }
             } footer: {
                 if !entries.isEmpty { Text("仅保存处理时间、类型和数量。") }
@@ -79,7 +86,12 @@ private struct HistoryList: View {
         }
         .overlay {
             if entries.isEmpty {
-                ContentUnavailableView("暂无处理记录", systemImage: "clock", description: Text("仅在本机记录处理时间、类型和数量。"))
+                VStack(spacing: 12) {
+                    Image("VeilMark").resizable().scaledToFit().frame(width: 86, height: 86).accessibilityHidden(true)
+                    Text("暂无处理记录").font(.title2.bold()).foregroundStyle(Color.ink)
+                    Text("导出后，这里只保留时间、类型和数量。").foregroundStyle(Color.detailInk)
+                }.multilineTextAlignment(.center).padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background { PaperCanvas(welcome: true).ignoresSafeArea() }
             }
         }
         .toolbar { Button("清空", role: .destructive) { clearing = true }.disabled(entries.isEmpty) }

@@ -4,6 +4,7 @@ import SwiftUI
 struct RuleSettings: View {
     @Bindable var prefs: Preferences
     @State private var editing: RedactRule?
+    @State private var advanced = false
     var body: some View {
         Form {
             Section("自定义规则") {
@@ -23,16 +24,39 @@ struct RuleSettings: View {
                 }
                 Button("添加规则", systemImage: "plus.circle") { editing = RedactRule(style: prefs.rules.style) }
             }
-            Section("联系方式与网络") { builtins([.contact, .email, .phoneCN, .phoneIntl, .ipv4, .ipv6, .macAddress, .url]) }
-            Section("证件与账户") { builtins([.idCardCN, .bankCard, .licensePlateCN, .tracking]) }
-            Section("密钥与令牌") { builtins([.password, .jwt, .apiKeyPrefix, .longHex, .longBase64]) }
-            Section("图像") { builtins([.face, .qrCode, .barcode]) }
             Section {
-                threshold("十六进制", prefs.binding(\.hexEntropy), 4)
-                threshold("Base64", prefs.binding(\.base64Entropy), 6)
-            } header: { Text("长串熵阈值") } footer: { Text("提高阈值可减少误报，也可能漏掉部分密钥。") }
+                group("联系方式与网络", "at", [.contact, .email, .phoneCN, .phoneIntl, .ipv4, .ipv6, .macAddress, .url])
+                group("证件与账户", "person.text.rectangle", [.idCardCN, .bankCard, .licensePlateCN, .tracking])
+                group("密钥与令牌", "key", [.password, .jwt, .apiKeyPrefix, .longHex, .longBase64])
+                group("图像", "viewfinder", [.face, .qrCode, .barcode])
+            } header: { Text("内置规则") }
+                footer: { Text("展开分类可单独开关规则。修改后，从下一张图片开始生效。") }
+            Section {
+                DisclosureGroup("长串熵阈值", isExpanded: $advanced) {
+                    threshold("十六进制", prefs.binding(\.hexEntropy), 4)
+                    threshold("Base64", prefs.binding(\.base64Entropy), 6)
+                }
+            } header: { Text("高级") } footer: { if advanced { Text("提高阈值可减少误报，也可能漏掉部分密钥。") } }
         }.formStyle(.grouped).navigationTitle("识别规则")
             .sheet(item: $editing) { rule in RuleForm(prefs: prefs, rule: rule) }
+    }
+
+    private func group(_ title: String, _ icon: String, _ rules: [BuiltInRule]) -> some View {
+        DisclosureGroup {
+            builtins(rules)
+        } label: {
+            HStack {
+                Image(systemName: icon).foregroundStyle(Color.veil)
+                    .frame(width: 30, height: 30)
+                    .background(Color.veil.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                    .accessibilityHidden(true)
+                Text(title).fontWeight(.medium)
+                Spacer()
+                let count = prefs.rules.enabled.intersection(rules).count
+                Text("\(count) / \(rules.count)").monospacedDigit().foregroundStyle(.secondary)
+                    .accessibilityLabel("已开启 \(count) 项，共 \(rules.count) 项")
+            }.padding(.vertical, 5)
+        }
     }
 
     private func threshold(_ label: String, _ value: Binding<Double>, _ max: Double) -> some View {

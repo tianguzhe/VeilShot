@@ -143,7 +143,7 @@ struct MonitorSettings: View {
     var body: some View {
         Form {
             Section {
-                Toggle("剪贴板自动打码", isOn: $monitor.enabled)
+                Toggle(isOn: $monitor.enabled) { Label("剪贴板自动打码", systemImage: "doc.on.clipboard") }
                 Toggle("仅按住 Option 时处理", isOn: $monitor.optionOnly)
                 TextField("忽略的应用", text: $monitor.exclusions, prompt: Text("应用名或 Bundle ID，英文逗号分隔"))
             } header: { Text("剪贴板") }
@@ -171,7 +171,7 @@ struct StatusMenu: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("VeilShot", systemImage: monitor.symbol).font(.headline)
+                Wordmark()
                 Spacer()
                 Toggle("自动打码", isOn: $monitor.enabled).toggleStyle(.switch).controlSize(.small)
             }
@@ -180,7 +180,7 @@ struct StatusMenu: View {
             } else if !monitor.summary.isEmpty {
                 Text(monitor.summary).fixedSize(horizontal: false, vertical: true)
                 if monitor.canUndo { Button("撤销并恢复原图") { monitor.undo() } }
-            } else { Text(monitor.enabled ? "正在监听剪贴板图片" : "剪贴板监听已暂停").foregroundStyle(.secondary) }
+            } else { Label(monitor.enabled ? "正在监听剪贴板图片" : "剪贴板监听已暂停", systemImage: monitor.symbol).foregroundStyle(.secondary).padding(.leading, 7) }
             Divider()
             VStack(spacing: 1) {
                 ForEach(Page.allCases, id: \.self) { item in
@@ -200,7 +200,7 @@ struct StatusMenu: View {
             }.onDisappear { hovered = nil }
             Divider()
             Button("退出 VeilShot") { NSApp.terminate(nil) }.buttonStyle(.plain)
-        }.frame(width: 250).padding().tint(.veil)
+        }.frame(width: 272).padding().tint(.veil)
     }
 }
 

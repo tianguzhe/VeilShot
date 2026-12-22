@@ -2,10 +2,6 @@ import RedactCore
 import RedactRender
 import SwiftUI
 
-extension Color {
-    static let veil = Color(red: 0.015, green: 0.50, blue: 0.43)
-}
-
 struct PreviewCanvas: View {
     @Bindable var editor: Editor
     @State private var drag: CGRect?
@@ -22,8 +18,8 @@ struct PreviewCanvas: View {
                                 ForEach(editor.boxes) { box in
                                     let rect = box.rect.flippedUnit.applying(.init(scaleX: size.width, y: size.height))
                                     let highlighted = editor.hovered == box.id
-                                    Rectangle().fill(Color.cyan.opacity(highlighted ? 0.15 : 0))
-                                        .stroke(highlighted ? Color.cyan : (box.enabled ? Color.clear : Color.orange), style: StrokeStyle(lineWidth: highlighted ? 2.5 : 1.5, dash: box.enabled ? [] : [4, 3]))
+                                    Rectangle().fill(Color.veil.opacity(highlighted ? 0.15 : 0))
+                                        .stroke(highlighted ? Color.veil : (box.enabled ? Color.clear : Color.orange), style: StrokeStyle(lineWidth: highlighted ? 2.5 : 1.5, dash: box.enabled ? [] : [4, 3]))
                                         .frame(width: rect.width, height: rect.height).offset(x: rect.minX, y: rect.minY)
                                 }
                                 if let drag {
@@ -75,8 +71,8 @@ extension ProtectionMode {
     var hint: String {
         switch self {
         case .normal: "点击切换遮蔽，拖动新增。"
-        case .secure: "自动框已锁定，拖动可补框。切换普通模式可取消遮蔽。"
-        case .extreme: "遮住命中内容所在的文字行，拖动可补框。切换普通模式可取消遮蔽。"
+        case .secure: "锁定识别结果，导出前复检。切换到普通模式可取消遮蔽。"
+        case .extreme: "遮住敏感信息所在的整行文字，导出前复检。"
         }
     }
 }
@@ -100,7 +96,7 @@ struct ProtectionStatus: View {
         } else {
             let verified = editor.canExport && editor.mode.isProtected
             Label(editor.status, systemImage: verified ? "checkmark.shield" : "info.circle")
-                .foregroundStyle(verified ? Color.veil : Color.secondary)
+                .foregroundStyle(verified ? Color.verified : Color.secondary)
                 .font(.footnote)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -115,7 +111,13 @@ struct BoxRows: View {
             HStack(spacing: 6) {
                 let title = "\(index + 1) · \(box.kind.label)"
                 if editor.mode.isProtected {
-                    Label(title, systemImage: box.kind == .manual ? "rectangle.dashed" : "lock.fill")
+                    Image(systemName: box.kind.symbol)
+                        .foregroundStyle(Color.veil)
+                        .frame(width: 26, height: 26)
+                        .background(Color.veil.opacity(0.09), in: RoundedRectangle(cornerRadius: 7))
+                        .accessibilityHidden(true)
+                    Text(box.kind.label)
+                        .font(.body.weight(.medium))
                         .accessibilityValue("已遮蔽")
                     Spacer(minLength: 0)
                     if editor.supplementary.contains(box.id) {
@@ -132,9 +134,22 @@ struct BoxRows: View {
                         }.contentShape(Rectangle())
                     }.buttonStyle(.plain)
                         .accessibilityValue(box.enabled ? "已遮蔽" : "未遮蔽")
-                    Picker("样式", selection: Binding(get: { box.style }, set: { editor.changeStyle($0, for: box.id) })) {
-                        StyleOptions()
-                    }.labelsHidden().fixedSize()
+                    Menu {
+                        Picker("样式", selection: Binding(get: { box.style }, set: { editor.changeStyle($0, for: box.id) })) {
+                            StyleOptions()
+                        }
+                    } label: {
+                        Image(systemName: box.style.symbol).frame(width: 24, height: 24)
+                    }
+                    #if os(macOS)
+                    .menuStyle(.borderlessButton).fixedSize()
+                    #endif
+                    .help("更换样式 · " + box.style.rawValue)
+                    .accessibilityLabel("打码样式")
+                    .accessibilityValue(box.style.rawValue)
+                }
+                if box.kind != .manual, editor.mode.isProtected {
+                    Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary)
                 }
                 if box.kind == .manual {
                     Button("删除", systemImage: "trash", role: .destructive) { editor.remove(box.id) }
@@ -216,48 +231,76 @@ struct MaskPalette: View {
 
 struct MaskControls: View {
     let editor: Editor
+    private var color: Binding<BarColor> { Binding(get: { editor.color }, set: { editor.changeColor($0) }) }
+    private var picker: some View {
+        Picker("打码样式", selection: Binding(get: { editor.style }, set: { editor.changeStyle($0) })) {
+            StyleOptions(mode: editor.mode)
+        }.labelsHidden().pickerStyle(.menu).fixedSize()
+    }
+
     var body: some View {
-        HStack(spacing: 8) {
-            Picker("打码样式", selection: Binding(get: { editor.style }, set: { editor.changeStyle($0) })) {
-                StyleOptions(mode: editor.mode)
-            }
-            .labelsHidden().pickerStyle(.menu).fixedSize()
-            if editor.style.supportsVerification || editor.style == .emoji || editor.boxes.contains(where: { $0.style.supportsVerification || $0.style == .emoji }) {
-                let color = Binding(get: { editor.color }, set: { editor.changeColor($0) })
-                ViewThatFits(in: .horizontal) {
-                    MaskPalette(selection: color).fixedSize()
-                    Picker("颜色", selection: color) {
-                        ForEach(BarColor.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }.labelsHidden().pickerStyle(.menu)
+        let showPalette = editor.style != .blur && editor.style != .pixelate || editor.boxes.contains { $0.style.supportsVerification || $0.style == .emoji }
+        #if os(macOS)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("打码样式").font(.headline)
+                    Spacer()
+                    picker
                 }
-            }
-        }.disabled(editor.loading)
+                if showPalette {
+                    MaskPalette(selection: color)
+                }
+            }.disabled(editor.loading)
+        #else
+            HStack(spacing: 6) {
+                picker
+                if showPalette {
+                    Spacer(minLength: 0)
+                    ViewThatFits(in: .horizontal) {
+                        MaskPalette(selection: color).fixedSize()
+                        Picker("颜色", selection: color) {
+                            ForEach(BarColor.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }.labelsHidden().pickerStyle(.menu)
+                    }
+                }
+            }.disabled(editor.loading)
+        #endif
     }
 }
 
-struct Artwork: View {
+extension RedactionKind {
+    var symbol: String {
+        switch self {
+        case .manual: "rectangle.dashed"
+        case .custom: "text.magnifyingglass"
+        case .builtin(.email): "envelope"
+        case .builtin(.phoneCN), .builtin(.phoneIntl): "phone"
+        case .builtin(.face): "face.smiling"
+        case .builtin(.contact), .builtin(.idCardCN): "person.text.rectangle"
+        case .builtin(.tracking): "shippingbox"
+        case .builtin(.url), .builtin(.ipv4), .builtin(.ipv6), .builtin(.macAddress): "globe"
+        case .builtin(.barcode): "barcode"
+        case .builtin(.qrCode), .suspectedMatrix: "qrcode"
+        case .builtin(.bankCard): "creditcard"
+        case .builtin(.licensePlateCN): "car"
+        default: "key"
+        }
+    }
+}
+
+struct SavedNotice: View {
+    let editor: Editor
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 15).fill(.teal.opacity(0.18)).rotationEffect(.degrees(-11)).offset(x: -14, y: -8)
-            RoundedRectangle(cornerRadius: 15).fill(LinearGradient(colors: [.init(red: 0.13, green: 0.32, blue: 0.34), .init(red: 0.03, green: 0.14, blue: 0.19)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                .shadow(color: .black.opacity(0.2), radius: 9, y: 7)
-            VStack(alignment: .leading, spacing: 9) {
-                HStack(spacing: 5) {
-                    ForEach(0 ..< 3, id: \.self) { _ in Circle().fill(.white.opacity(0.65)).frame(width: 6, height: 6) }
-                }.padding(.bottom, 4)
-                Capsule().fill(.white.opacity(0.85)).frame(width: 63, height: 4)
-                VStack(spacing: 0) {
-                    ForEach(0 ..< 3, id: \.self) { i in
-                        HStack(spacing: 0) {
-                            ForEach(0 ..< 14, id: \.self) { j in
-                                Color.mint.opacity(0.32 + Double((j * 7 + i * 5 + i * j) % 9) * 0.08).frame(width: 7, height: 7)
-                            }
-                        }
-                    }
-                }.clipShape(RoundedRectangle(cornerRadius: 3))
-                Capsule().fill(.white.opacity(0.5)).frame(width: 42, height: 4)
-            }
-            Image(systemName: "checkmark.shield.fill").font(.system(size: 42, weight: .medium)).symbolRenderingMode(.palette).foregroundStyle(.white, Color.veil).offset(x: 61, y: 38)
-        }.frame(width: 132, height: 100).accessibilityHidden(true)
+        if let message = editor.notice {
+            Label(message, systemImage: "checkmark.circle.fill")
+                .font(.body.weight(.medium)).foregroundStyle(Color.verified)
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .background(.regularMaterial, in: Capsule())
+                .allowsHitTesting(false)
+                .task(id: message) {
+                    try? await Task.sleep(for: .seconds(2))
+                    if !Task.isCancelled, editor.notice == message { editor.notice = nil }
+                }
+        }
     }
 }
