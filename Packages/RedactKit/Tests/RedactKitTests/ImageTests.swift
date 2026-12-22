@@ -78,7 +78,7 @@ final class ImageTests: XCTestCase {
     func testDecorationsPreserveAdjacentColumns() throws {
         let image = try sample()
         let region = CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5)
-        for style in [MaskStyle.rounded, .marker, .emoji] {
+        for style in [MaskStyle.rounded, .emoji] {
             let output = try Renderer.render(image, boxes: [RedactionBox(region, style: style)])
             for y in 0 ..< 100 {
                 XCTAssertEqual(try channel(output, 24, y), 255)
@@ -88,6 +88,48 @@ final class ImageTests: XCTestCase {
             if style == .emoji {
                 let visible = try (30 ..< 70).contains { try channel(output, $0, 50) > 0 }
                 XCTAssertTrue(visible)
+            }
+        }
+    }
+
+    /// White 400 x 120 page with a mask at x 100...300, y 40...80 and optional black neighbors.
+    private func markerPage(_ neighbors: [CGRect]) throws -> (source: CGImage, output: CGImage) {
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: 400, height: 120, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: 400, height: 120))
+        ctx.setFillColor(CGColor(gray: 0, alpha: 1))
+        ctx.fill(neighbors)
+        let source = try XCTUnwrap(ctx.makeImage())
+        let box = RedactionBox(CGRect(x: 0.25, y: 1.0 / 3, width: 0.5, height: 1.0 / 3), style: .marker)
+        let output = try Renderer.render(source, boxes: [box], color: .coral)
+        try MaskVerifier.check(ImageCodec.encode(output), width: 400, height: 120, masks: [box], color: .coral)
+        return (source, output)
+    }
+
+    func testMarkerReadsAsAStrokeWhereTheBackgroundIsBlank() throws {
+        let output = try markerPage([]).output
+        func ends(_ y: Int) throws -> (Int, Int) {
+            let painted = try (0 ..< 400).filter { try channel(output, $0, y) < 250 }
+            return try (XCTUnwrap(painted.first), XCTUnwrap(painted.last))
+        }
+        let rows = try [44, 52, 60, 68, 76].map(ends)
+        XCTAssertTrue(rows.contains { $0.0 < 94 })
+        XCTAssertTrue(rows.contains { $0.1 > 306 })
+        // A bar has the same ends on every row. A stroke does not.
+        XCTAssertGreaterThan(Set(rows.map(\.0)).count, 2)
+        XCTAssertGreaterThan(Set(rows.map(\.1)).count, 2)
+    }
+
+    func testMarkerNeverPaintsOverNeighboringContent() throws {
+        // Drawing coordinates start at the bottom, but this layout is vertically symmetric.
+        let neighbors = [CGRect(x: 60, y: 45, width: 32, height: 30), CGRect(x: 304, y: 45, width: 40, height: 30),
+                         CGRect(x: 120, y: 86, width: 150, height: 14), CGRect(x: 120, y: 20, width: 150, height: 14)]
+        let page = try markerPage(neighbors)
+        for area in neighbors {
+            for x in stride(from: Int(area.minX), to: Int(area.maxX), by: 3) {
+                for y in stride(from: Int(area.minY), to: Int(area.maxY), by: 3) {
+                    XCTAssertEqual(try channel(page.output, x, y), try channel(page.source, x, y))
+                }
             }
         }
     }

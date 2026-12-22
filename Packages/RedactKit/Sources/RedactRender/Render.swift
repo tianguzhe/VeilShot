@@ -77,7 +77,7 @@ public enum Renderer {
             guard !crop.isEmpty else { throw ImageError.render }
             let target = CGRect(x: crop.minX, y: frame.height - crop.maxY, width: crop.width, height: crop.height)
             if box.style.supportsVerification {
-                paintEdges(target, in: ctx, style: box.style, color: color)
+                try paintEdges(target, of: image, in: ctx, style: box.style, color: color)
                 opaque.append(target)
                 continue
             }
@@ -110,28 +110,29 @@ public enum Renderer {
             }
         }
         for target in stickers {
-            paintEdges(target, in: ctx, style: .rounded, color: color)
+            try paintEdges(target, of: image, in: ctx, style: .rounded, color: color)
             ctx.fill(target)
             drawSticker(target, in: ctx)
         }
         // Even a same-color antialiased edge can introduce rounding errors
         // over an earlier fill. Paint every protected rectangle last.
         if !opaque.isEmpty {
-            setFill(color, in: ctx)
+            setColor(color, in: ctx)
             ctx.fill(opaque)
         }
         guard let result = ctx.makeImage() else { throw ImageError.render }
         return result
     }
 
-    private static func setFill(_ color: BarColor, in ctx: CGContext) {
+    private static func setColor(_ color: BarColor, in ctx: CGContext) {
         let (r, g, b) = color.components
         ctx.setFillColor(red: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
+        ctx.setStrokeColor(red: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
     }
 
-    private static func paintEdges(_ target: CGRect, in ctx: CGContext, style: MaskStyle, color: BarColor) {
+    private static func paintEdges(_ target: CGRect, of image: CGImage, in ctx: CGContext, style: MaskStyle, color: BarColor) throws {
         guard style != .solidBar else { return }
-        setFill(color, in: ctx)
+        setColor(color, in: ctx)
         let side = min(target.width, target.height)
         if style == .rounded {
             // Never extend towards adjacent labels on the same line.
@@ -140,7 +141,7 @@ public enum Renderer {
             ctx.addPath(CGPath(roundedRect: outer, cornerWidth: radius, cornerHeight: radius, transform: nil))
             ctx.fillPath()
         } else if style == .marker {
-            drawMarkerEdges(target, in: ctx)
+            try drawMarkerEdges(target, of: image, in: ctx)
         }
     }
 
@@ -165,28 +166,85 @@ public enum Renderer {
         }
     }
 
-    private static func drawMarkerEdges(_ rect: CGRect, in ctx: CGContext) {
+    /// Scribble back and forth past the mask, the way a person strikes out a line.
+    /// The caller still fills the exact mask afterwards, so nothing here affects verification.
+    private static func drawMarkerEdges(_ rect: CGRect, of image: CGImage, in ctx: CGContext) throws {
+        let side = min(rect.width, rect.height)
+        // Overshoot only blank background. A label or another line next to the mask stays readable.
+        let rise = min(24, side * 0.17), reach = min(72, side * 0.5)
+        let up = try blankDepth(beside: rect, .maxYEdge, limit: rise, in: image)
+        let down = try blankDepth(beside: rect, .minYEdge, limit: rise, in: image)
+        let tall = CGRect(x: rect.minX, y: rect.minY - down, width: rect.width, height: rect.height + up + down)
+        let left = try blankDepth(beside: tall, .minXEdge, limit: reach, in: image)
+        let right = try blankDepth(beside: tall, .maxXEdge, limit: reach, in: image)
+        let outer = CGRect(x: tall.minX - left, y: tall.minY, width: tall.width + left + right, height: tall.height)
+        guard outer != rect else { return }
+
         ctx.saveGState()
         defer { ctx.restoreGState() }
         ctx.setBlendMode(.normal)
-        let nib = min(5, min(rect.width, rect.height) * 0.13)
-        // Sweep along the top and bottom, keeping the nib within the line width.
-        for (offset, opacity) in [(0.0, 0.94), (0.65, 0.48), (1.0, 0.22)] as [(CGFloat, CGFloat)] {
-            let y = rect.minY - nib * offset * 0.6
-            let top = rect.maxY + nib * offset * 0.6
-            let inset = nib * (1.4 - offset)
-            ctx.setAlpha(opacity)
-            ctx.move(to: CGPoint(x: rect.minX, y: y - nib * 0.7))
-            ctx.addLine(to: CGPoint(x: rect.minX + inset, y: top + nib * 0.8))
-            ctx.addCurve(to: CGPoint(x: rect.maxX, y: top + nib),
-                         control1: CGPoint(x: rect.minX + rect.width * 0.22, y: top - nib * 0.3),
-                         control2: CGPoint(x: rect.midX, y: top + nib * 1.3))
-            ctx.addLine(to: CGPoint(x: rect.maxX - inset, y: y - nib * 0.25))
-            ctx.addQuadCurve(to: CGPoint(x: rect.minX, y: y - nib * 0.7),
-                             control: CGPoint(x: rect.midX, y: y - nib * 1.4))
-            ctx.closePath()
-            ctx.fillPath()
+        ctx.clip(to: outer)
+        let passes = rect.width > rect.height * 1.5 ? 3 : 5
+        let nib = outer.height / CGFloat(passes) * 1.3
+        let step = (outer.height - nib) / CGFloat(passes - 1)
+        let tilt = min(step * 0.3, outer.width * 0.04)
+        // How far each end falls short of the full overshoot.
+        let shortfall: [(left: CGFloat, right: CGFloat)] = [(0.3, 0), (0, 0.55), (0.6, 0.15), (0.1, 0.45), (0.45, 0)]
+        let path = CGMutablePath()
+        for pass in 0 ..< passes {
+            let y = outer.maxY - nib / 2 - step * CGFloat(pass)
+            let start = CGPoint(x: outer.minX + nib / 2 + left * shortfall[pass].left, y: max(outer.minY + nib / 2, y - tilt))
+            let end = CGPoint(x: outer.maxX - nib / 2 - right * shortfall[pass].right, y: min(outer.maxY - nib / 2, y + tilt))
+            let bow = CGPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 + tilt * (pass.isMultiple(of: 2) ? 0.8 : -0.8))
+            let forward = pass.isMultiple(of: 2)
+            if pass == 0 { path.move(to: start) } else { path.addLine(to: forward ? start : end) }
+            path.addQuadCurve(to: forward ? end : start, control: bow)
         }
+        ctx.addPath(path)
+        ctx.setLineWidth(nib)
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+        ctx.strokePath()
+    }
+
+    /// Pixels of plain background directly outside one edge of a rectangle, up to a limit.
+    /// Edges are named in drawing coordinates, where y grows upward.
+    private static func blankDepth(beside rect: CGRect, _ edge: CGRectEdge, limit: CGFloat, in image: CGImage) throws -> CGFloat {
+        let frame = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        let depth = limit.rounded(.down), gap: CGFloat = 2
+        guard depth >= 1 else { return 0 }
+        // Look slightly past the limit, so the stroke also keeps a gap to whatever comes next.
+        let look = depth + gap
+        let strip = switch edge {
+        case .minXEdge: CGRect(x: rect.minX - look, y: rect.minY, width: look, height: rect.height)
+        case .maxXEdge: CGRect(x: rect.maxX, y: rect.minY, width: look, height: rect.height)
+        case .minYEdge: CGRect(x: rect.minX, y: rect.minY - look, width: rect.width, height: look)
+        case .maxYEdge: CGRect(x: rect.minX, y: rect.maxY, width: rect.width, height: look)
+        }
+        let area = strip.integral.intersection(frame)
+        guard !area.isEmpty, let crop = image.cropping(to: CGRect(x: area.minX, y: frame.height - area.maxY, width: area.width, height: area.height)) else { return 0 }
+        let pixels = try canvas(crop.width, crop.height)
+        pixels.setBlendMode(.copy)
+        pixels.draw(crop, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
+        guard let bytes = pixels.data?.assumingMemoryBound(to: UInt8.self) else { return 0 }
+        let sideways = edge == .minXEdge || edge == .maxXEdge
+        let lines = sideways ? crop.width : crop.height, length = sideways ? crop.height : crop.width
+        func offset(_ line: Int, _ along: Int) -> Int {
+            // Bitmap rows run from the top. Line 0 always touches the rectangle.
+            let near = edge == .minXEdge || edge == .maxYEdge ? lines - 1 - line : line
+            return sideways ? along * pixels.bytesPerRow + near * 4 : near * pixels.bytesPerRow + along * 4
+        }
+        let base = offset(0, 0)
+        var blank = 0
+        scan: while blank < lines {
+            for along in 0 ..< length {
+                let i = offset(blank, along)
+                for channel in 0 ..< 4 where abs(Int(bytes[i + channel]) - Int(bytes[base + channel])) > 20 { break scan }
+            }
+            blank += 1
+        }
+        // The image border needs no gap, only content does.
+        return min(depth, blank == lines ? CGFloat(blank) : max(0, CGFloat(blank) - gap))
     }
 
     private static func background(_ region: CGImage) throws -> CGColor? {
