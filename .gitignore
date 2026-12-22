@@ -3,6 +3,7 @@
 *.xcodeproj/
 .DS_Store
 build/
+dist/
 *.xcuserstate
 DerivedData/
 xcuserdata/

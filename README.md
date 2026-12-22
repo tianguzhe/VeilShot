@@ -6,7 +6,7 @@
 
 ## 在 Mac 上使用
 
-1. 打开 `build/Mac/Build/Products/Release/VeilShot.app`，可将它拖到「应用程序」。识别规则、处理记录和登录时启动都在「设置」（⌘,）。
+1. 解压 `dist/VeilShot-macOS-universal.zip`，将 `VeilShot.app` 拖到「应用程序」。更新时先从菜单栏退出旧版，再替换。识别规则、处理记录和登录时启动都在「设置」（⌘,）。
 2. 拖入图片，或按 ⌘O 选图、⌘V 粘贴。识别期间图片被像素块盖住，完成后揭开。底部切换当前图片的保护模式、样式和颜色，拖动可补框。每处遮蔽在图片右侧对应高度有一条批注，悬停时连线并高亮对应区域。批注放不下时改为可滚动列表。普通模式下可点击已有框或批注切换遮蔽，红色虚线表示未遮蔽。
 3. ⌘C 复制结果，⌘S 导出 PNG。⌃⌥V 全局呼出窗口。关闭窗口后仍可从菜单栏打开，完全退出请在菜单栏点「退出 VeilShot」。
 
@@ -67,10 +67,18 @@ brew install xcodegen swiftformat
 xcodegen generate
 open VeilShot.xcodeproj
 # 或执行测试、生成工程、Mac 通用包签名及压缩、iOS 无签名构建
-Scripts/build.sh
+bash Scripts/build.sh
 ```
 
-Mac 产物为 `build/VeilShot.zip`，包含 Apple Silicon 和 Intel 两种架构，使用本机 ad-hoc 签名，未经公证。iOS 无签名构建用于验证编译，无法直接安装到真机。
+脚本依次生成工程、运行测试、构建并校验双架构 App，全部通过后才更新产物。测试与构建并行，日志在 `.build/tests.log`。加 `--skip-tests` 可跳过测试直接打包。
+
+| 路径 | 内容 |
+|---|---|
+| `dist/VeilShot-macOS-universal.zip` | 交付包，支持 Apple Silicon 与 Intel |
+| `.build/DerivedData` | 构建中间文件，可随时删除 |
+| `build/` | VeilCheck 等命令的本地输出，不参与打包 |
+
+Mac 包使用 ad-hoc 签名并开启 Hardened Runtime，未经公证，在其他 Mac 上首次打开需到「系统设置 → 隐私与安全性」允许。iOS 无签名构建用于验证编译，无法直接安装到真机。推送到 `main`、向 `main` 提交 Pull Request 或手动运行工作流时，GitHub Actions 会执行同一脚本，并把 ZIP 上传到该次运行的 Artifacts。
 
 ```sh
 swift test --package-path Packages/RedactKit
@@ -81,7 +89,7 @@ swift run --package-path Packages/RedactKit VeilCheck --bech ~/Downloads/bech --
 swift run --package-path Packages/RedactKit VeilCheck --bech ~/Downloads/bech --secure --rounded
 swift run --package-path Packages/RedactKit VeilCheck --bech ~/Downloads/bech --secure --marker
 xcodebuild -scheme VeilShotMac -destination 'platform=macOS' test
-swiftformat Apps Packages/RedactKit/Sources Packages/RedactKit/Tests Tests Scripts/Icons.swift --lint
+swiftformat . --lint
 ```
 
 VeilCheck 在内存生成 23 张合成图，包括 10 张单项样本、1 张多字段终端截图及 12 张场景图。默认跑全套，可用 `--extra` 单独跑场景图，用 `--compact` 验证最长边 1600 像素及串行检测。只保存通过检查的 PNG。建议每次使用新目录，避免看到前一次的结果。

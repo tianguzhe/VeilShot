@@ -1,14 +1,31 @@
-name: VeilShot
-on: [push, pull_request]
+name: macOS Universal Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: macos-26
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - run: brew install xcodegen swiftformat
-      - run: swiftformat Apps Packages/RedactKit/Sources Packages/RedactKit/Tests Tests Scripts/Icons.swift --lint
-      - run: Scripts/build.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          name: VeilShot-macOS
-          path: build/VeilShot.zip
+          persist-credentials: false
+      - name: Install build tools
+        run: brew install xcodegen swiftformat
+      - name: Check Swift formatting
+        run: swiftformat . --lint
+      - name: Test, build, and package
+        run: bash Scripts/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: dist/VeilShot-macOS-universal.zip
+          if-no-files-found: error
+          archive: false

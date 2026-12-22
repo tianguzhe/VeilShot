@@ -4,7 +4,7 @@
 - Packages/RedactKit 是算法和规则的唯一实现。RedactCore 管模型、校验、匹配，RedactVision 管检测，RedactRender 管像素与编码。Apps 只负责界面和系统集成。
 - 检测坐标一律为左下原点单位矩形。渲染裁剪统一转换到左上像素空间。为坐标、每项规则和回归样本保留测试。
 - 原图、OCR 全文、matchedText 只在内存中使用，不写日志、临时文件、历史或同步。历史仅时间与类型计数。输出重新编码清除 EXIF。iCloud 只存用户主动同步的规则。
-- 用 swift test --package-path Packages/RedactKit 验证包，用 Scripts/build.sh 验证交付。外部图片、规则需校验，向用户给出错误。
+- 用 swift test --package-path Packages/RedactKit 验证包，用 bash Scripts/build.sh 验证交付，赶时间可加 --skip-tests。交付包只认 dist/VeilShot-macOS-universal.zip，中间文件放 .build，不要另建输出目录。外部图片、规则需校验，向用户给出错误。
 - M1 规则变更需要正反例。自定义规则导入一律使用 RuleSet.decode。
 - M2 运行 swift run --package-path Packages/RedactKit VeilCheck 检查合成样本。通过 ImageCodec 输出 PNG 并检查无 eXIf 块。
 - M3 导出只读取当前编辑完成的 output，处理期间禁用导出。

@@ -15,6 +15,10 @@ settings:
     CURRENT_PROJECT_VERSION: 2
     INFOPLIST_KEY_CFBundleDisplayName: VeilShot
     INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: 保存你选择导出的打码图片。
+  configs:
+    # Debug stays without it, or library validation would reject the injected test bundle.
+    Release:
+      ENABLE_HARDENED_RUNTIME: YES
 targetTemplates:
   base:
     dependencies:
