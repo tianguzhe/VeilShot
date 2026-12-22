@@ -110,6 +110,9 @@ final class Editor {
         return (try? mode.masks(for: edits, width: source.width, height: source.height)) ?? []
     }
 
+    /// Boxes from the top of the image to the bottom. Vision coordinates grow upward.
+    var boxesTopDown: [RedactionBox] { boxes.sorted { $0.rect.midY > $1.rect.midY } }
+
     var count: Int { boxes.filter(\.enabled).count }
     var status: String {
         if failed { return "处理未完成，已阻止导出" }

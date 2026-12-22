@@ -48,6 +48,11 @@ final class History {
     }
 }
 
+private extension Locale {
+    /// The interface is Chinese only, so dates follow it instead of the system language.
+    static let interface = Locale(identifier: "zh_Hans_CN")
+}
+
 struct HistoryScreen: View {
     @State private var history = History.shared
     var body: some View {
@@ -57,46 +62,63 @@ struct HistoryScreen: View {
             } else {
                 ContentUnavailableView("记录不可用", systemImage: "externaldrive.badge.exclamationmark", description: Text(history.error ?? ""))
             }
-        }.navigationTitle("处理记录").errorAlert($history.error)
+        }.errorAlert($history.error)
     }
 }
 
-private struct HistoryList: View {
+struct HistoryList: View {
     @Query(sort: \HistoryEntry.created, order: .reverse) private var entries: [HistoryEntry]
     @State private var clearing = false
+    private var days: [(day: Date, entries: [HistoryEntry])] {
+        Dictionary(grouping: entries) { Calendar.current.startOfDay(for: $0.created) }
+            .map { (day: $0.key, entries: $0.value) }.sorted { $0.day > $1.day }
+    }
+
     var body: some View {
-        List {
-            Section {
-                ForEach(entries) { entry in
-                    HStack(spacing: 14) {
-                        VStack(spacing: 2) {
-                            Text("\(entry.counts.values.reduce(0, +))").font(.title2.bold().monospacedDigit())
-                            Text("处遮蔽").font(.caption)
-                        }.foregroundStyle(Color.veil).frame(minWidth: 52, minHeight: 54)
-                            .background(Color.veil.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(entry.counts.isEmpty ? "未遮蔽" : entry.counts.map { "\($0.key) × \($0.value)" }.sorted().joined(separator: "、")).font(.headline)
-                            Text(entry.created.formatted(date: .abbreviated, time: .standard)).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-                        }
-                    }.padding(.vertical, 8).accessibilityElement(children: .combine)
-                }
-            } footer: {
-                if !entries.isEmpty { Text("仅保存处理时间、类型和数量。") }
-            }
-        }
-        .overlay {
+        Group {
             if entries.isEmpty {
-                VStack(spacing: 12) {
-                    Image("VeilMark").resizable().scaledToFit().frame(width: 86, height: 86).accessibilityHidden(true)
-                    Text("暂无处理记录").font(.title2.bold()).foregroundStyle(Color.ink)
-                    Text("导出后，这里只保留时间、类型和数量。").foregroundStyle(Color.detailInk)
-                }.multilineTextAlignment(.center).padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background { PaperCanvas(welcome: true).ignoresSafeArea() }
+                Card {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("还没有处理记录").font(.title2.weight(.semibold)).foregroundStyle(Color.ink)
+                        Text("复制、保存或分享打码图后，这里会记下时间、类型和数量。不保存图片。")
+                            .foregroundStyle(Color.detailInk)
+                    }.padding(26)
+                }
+                .frame(maxWidth: 400).padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background { Color.desk.ignoresSafeArea() }
+            } else {
+                SettingsPage {
+                    SettingsRow(title: "只记录时间、类型和数量，不保存图片") {
+                        Button("清空记录", role: .destructive) { clearing = true }.buttonStyle(.borderless)
+                            .foregroundStyle(Color.exposed)
+                    }
+                    #if os(macOS)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    #endif
+                    ForEach(days, id: \.day) { group in
+                        SettingsGroup(title: group.day.formatted(.dateTime.month().day().weekday().locale(.interface))) {
+                            ForEach(group.entries) { HistoryRow(entry: $0) }
+                        }
+                    }
+                }
             }
         }
-        .toolbar { Button("清空", role: .destructive) { clearing = true }.disabled(entries.isEmpty) }
         .confirmationDialog("清空所有记录？", isPresented: $clearing) {
             Button("清空记录", role: .destructive) { History.shared.clear() }
         }
+    }
+}
+
+private struct HistoryRow: View {
+    let entry: HistoryEntry
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 16) {
+            Text(entry.created.formatted(.dateTime.hour().minute().locale(.interface))).monospacedDigit()
+                .foregroundStyle(Color.detailInk)
+            Text(entry.counts.isEmpty ? "没有遮蔽内容" : entry.counts.sorted { $0.key < $1.key }.map { $0.value > 1 ? "\($0.key) \($0.value) 处" : $0.key }.joined(separator: "、"))
+                .foregroundStyle(Color.ink)
+            Spacer(minLength: 0)
+            Text("共 \(entry.counts.values.reduce(0, +)) 处").monospacedDigit().foregroundStyle(Color.detailInk)
+        }.settingsCell().accessibilityElement(children: .combine)
     }
 }

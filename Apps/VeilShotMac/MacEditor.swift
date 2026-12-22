@@ -6,75 +6,54 @@ import UniformTypeIdentifiers
 struct MacEditor: View {
     @Bindable var editor: Editor
     let prefs: Preferences
-    let monitor: Monitor
+    @Bindable var monitor: Monitor
     @State private var targeted = false
     @State private var importing = false
-
-    @State private var inspect = true
+    @Environment(\.openWindow) private var openWindow
 
     private var editing: Bool { editor.source != nil || editor.busy }
 
     var body: some View {
         Group {
             if editing {
-                HStack(spacing: 0) {
-                    VStack(spacing: 0) {
-                        PreviewCanvas(editor: editor).padding(26)
-                        HStack {
-                            if let image = editor.source {
-                                Text("\(String(image.width)) × \(String(image.height)) px")
-                                    .font(.caption.monospacedDigit())
-                            }
-                            Spacer()
-                            if !editor.loading {
-                                Label("拖动补框", systemImage: "rectangle.dashed")
-                            }
-                        }.font(.callout).foregroundStyle(Color.detailInk).padding(16)
-                    }.frame(minWidth: 270).background { PaperCanvas().ignoresSafeArea() }
-                    if inspect {
-                        Divider()
-                        inspector
-                    }
+                VStack(spacing: 0) {
+                    AnnotatedImage(editor: editor).background { Color.desk.ignoresSafeArea() }
+                    Divider()
+                    controls
                 }
             } else {
                 Welcome(editor: editor, prefs: prefs, targeted: targeted) {
-                    HStack(spacing: 12) {
-                        Button { importing = true } label: {
-                            Label("选择图片", systemImage: "photo").frame(minWidth: 102)
-                        }.buttonStyle(ImportButtonStyle(primary: true))
+                    HStack(spacing: 10) {
+                        Button { importing = true } label: { Text("选择图片").frame(minWidth: 84) }
+                            .buttonStyle(.borderedProminent)
                         Button {
                             if let data = monitor.read() { editor.load(data, rules: prefs.rules, mode: prefs.mode) }
                             else { editor.error = "剪贴板中没有可用的图片。" }
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: "doc.on.clipboard")
-                                Text("粘贴图片")
-                                Text("⌘V").foregroundStyle(.secondary)
-                            }
-                        }.buttonStyle(ImportButtonStyle(primary: false))
-                    }.font(.system(size: 14, weight: .semibold))
+                        } label: { Text("粘贴图片  ⌘V").frame(minWidth: 84) }
+                            .buttonStyle(.bordered)
+                    }.controlSize(.extraLarge)
+                } footer: {
+                    Card {
+                        Toggle(isOn: $monitor.enabled) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("复制时自动打码").font(.headline).foregroundStyle(Color.ink)
+                                Text(monitor.enabled ? "复制图片后，等菜单栏出现勾选盾牌再粘贴。" : "开启后，复制的图片会自动换成打码图。")
+                                    .foregroundStyle(Color.detailInk)
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }.toggleStyle(.switch).padding(.horizontal, 30).padding(.vertical, 16)
+                    }
                 }
             }
         }
-        .navigationTitle(editing ? "编辑图片" : "图片打码")
         .toolbar {
             if editing {
                 ToolbarItem(placement: .navigation) {
-                    Button("移除图片", systemImage: "xmark") { editor.reset() }
-                        .help("移除图片并返回")
-                }
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Button("保存 PNG", systemImage: "square.and.arrow.down") { save() }
-                        .disabled(!editor.canExport).keyboardShortcut("s").help("保存为 PNG")
-                    Button { copyResult() } label: { Label("复制图片", systemImage: "doc.on.doc").labelStyle(.titleAndIcon) }
-                        .buttonStyle(.borderedProminent).disabled(!editor.canExport)
-                    Button("遮蔽明细", systemImage: "sidebar.trailing") { inspect.toggle() }
-                        .help(inspect ? "隐藏打码工具" : "显示打码工具")
+                    Button("关闭图片", systemImage: "xmark") { editor.reset() }.help("关闭图片，不保存")
                 }
             }
-            ToolbarItem(placement: .primaryAction) {
-                Button("打开图片", systemImage: "folder") { importing = true }.keyboardShortcut("o")
-                    .help("打开图片")
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button("打开图片", systemImage: "folder") { importing = true }.keyboardShortcut("o").help("打开图片")
+                Button("设置", systemImage: "gearshape") { openWindow(id: SettingsWindow.id) }.help("规则、记录和设置")
             }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.image]) { result in
@@ -93,48 +72,37 @@ struct MacEditor: View {
             }
             return true
         }
-        .overlay(alignment: .bottom) { SavedNotice(editor: editor).padding(.bottom, 22) }
+        .overlay(alignment: .bottom) { SavedNotice(editor: editor).padding(.bottom, 116) }
         .errorAlert($editor.error)
-        .onChange(of: editing) { _, active in if active { inspect = true } }
     }
 
-    private var inspector: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("保护模式").font(.headline)
-                ModePicker(editor: editor)
-                Text(editor.mode.hint).font(.callout).foregroundStyle(Color.detailInk)
-                    .fixedSize(horizontal: false, vertical: true)
-                Divider().padding(.vertical, 3)
-                MaskControls(editor: editor)
-            }.padding(18)
-            Divider()
-            HStack {
-                Text("遮蔽明细").font(.headline)
-                Spacer()
-                Text("已遮蔽 \(editor.count) 处").font(.callout.monospacedDigit()).foregroundStyle(Color.veil)
-            }.padding(.horizontal, 18).padding(.vertical, 14)
-            ScrollView {
-                LazyVStack(spacing: 3) {
-                    BoxRows(editor: editor)
-                    if editor.boxes.isEmpty, !editor.busy {
-                        Label("在图片上拖动即可添加", systemImage: "rectangle.dashed.badge.record")
-                            .foregroundStyle(.secondary).padding(.top, 20)
-                    }
-                }.padding(.horizontal, 10)
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 18) {
+                ModePicker(editor: editor).fixedSize()
+                StylePicker(editor: editor)
+                MaskColorPicker(editor: editor)
+                Spacer(minLength: 0)
+                HStack(spacing: 8) {
+                    Button("保存…") { save() }.keyboardShortcut("s").help("保存为 PNG（⌘S）")
+                    Button { editor.copyResult(using: monitor) } label: { Text("复制图片").frame(minWidth: 72) }
+                        .buttonStyle(.borderedProminent).help("复制打码后的图片（⌘C）")
+                }.controlSize(.large).disabled(!editor.canExport).fixedSize()
             }
-            Divider()
-            ProtectionStatus(editor: editor).padding(16)
-        }.frame(width: 274)
-    }
-
-    private func copyResult() {
-        guard let output = editor.result, editor.canExport else { return }
-        do {
-            try monitor.copy(output)
-            History.shared.record(editor.boxes)
-            editor.notice = "已复制打码图"
-        } catch { editor.error = error.localizedDescription }
+            HStack(spacing: 14) {
+                if !editor.loading {
+                    ProtectionStatus(editor: editor).fixedSize()
+                    Text(editor.mode.hint).lineLimit(1).foregroundStyle(Color.detailInk).help(editor.mode.hint)
+                }
+                Spacer(minLength: 0)
+                if let image = editor.source {
+                    Text("\(String(image.width)) × \(String(image.height))").monospacedDigit()
+                        .foregroundStyle(Color.detailInk).fixedSize()
+                }
+            }.font(.callout).frame(height: 20)
+        }
+        .padding(.horizontal, 20).padding(.vertical, 14)
+        .background(Color.sheet)
     }
 
     private func load(_ url: URL) {
@@ -158,23 +126,14 @@ struct MacEditor: View {
     }
 }
 
-private struct ImportButtonStyle: ButtonStyle {
-    let primary: Bool
-    @Environment(\.colorScheme) private var scheme
-    @State private var hovered = false
-    func makeBody(configuration: Configuration) -> some View {
-        let base = primary ? Color.veil : (scheme == .dark ? Color.white.opacity(0.08) : .white)
-        configuration.label
-            .padding(.horizontal, 20).frame(height: 44)
-            .foregroundStyle(primary ? (scheme == .dark ? Color.black : .white) : Color.ink)
-            .background(base, in: RoundedRectangle(cornerRadius: 13))
-            .overlay {
-                RoundedRectangle(cornerRadius: 13)
-                    .fill(Color.primary.opacity(configuration.isPressed ? 0.14 : hovered ? 0.06 : 0))
-                    .strokeBorder(Color.detailInk.opacity(primary ? 0 : 0.18))
-            }
-            .shadow(color: Color.veil.opacity(primary ? 0.15 : 0.05), radius: 6, y: 3)
-            .contentShape(Rectangle())
-            .onHover { hovered = $0 }
+extension Editor {
+    /// Shared by the copy button and ⌘C. Does nothing until an export is allowed.
+    func copyResult(using monitor: Monitor) {
+        guard let result, canExport else { return }
+        do {
+            try monitor.copy(result)
+            History.shared.record(boxes)
+            notice = "已复制打码图"
+        } catch { self.error = error.localizedDescription }
     }
 }

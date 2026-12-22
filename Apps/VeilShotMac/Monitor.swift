@@ -141,17 +141,22 @@ struct MonitorSettings: View {
     @State private var error: String?
     let prefs: Preferences
     var body: some View {
-        Form {
-            Section {
-                Toggle(isOn: $monitor.enabled) { Label("剪贴板自动打码", systemImage: "doc.on.clipboard") }
-                Toggle("仅按住 Option 时处理", isOn: $monitor.optionOnly)
-                TextField("忽略的应用", text: $monitor.exclusions, prompt: Text("应用名或 Bundle ID，英文逗号分隔"))
-            } header: { Text("剪贴板") }
-                footer: { Text("每 0.5 秒检查新图片，识别期间请勿粘贴。按键和前台应用在检查时判断。") }
+        SettingsPage {
             DefaultsSection(prefs: prefs)
-            Section("启动") {
-                LabeledContent("全局呼出打码窗口", value: monitor.hotKeyUnavailable ? "快捷键已被占用" : "⌃⌥V")
-                Toggle("登录时启动", isOn: Binding(get: { login }, set: { value in
+            SettingsGroup(title: "剪贴板") {
+                SettingsToggle(title: "复制时自动打码", note: "每 0.5 秒检查一次新图片，打码完成前请先别粘贴。", isOn: $monitor.enabled)
+                SettingsToggle(title: "仅按住 Option 时处理", isOn: $monitor.optionOnly)
+                SettingsRow(title: "忽略的应用", note: "应用名或 Bundle ID，用英文逗号分隔") {
+                    TextField("忽略的应用", text: $monitor.exclusions, prompt: Text("无"))
+                        .labelsHidden().textFieldStyle(.roundedBorder).frame(width: 240)
+                }
+            }
+            SettingsGroup(title: "启动") {
+                SettingsRow(title: "全局呼出打码窗口") {
+                    Text(monitor.hotKeyUnavailable ? "快捷键已被占用" : "⌃⌥V")
+                        .foregroundStyle(monitor.hotKeyUnavailable ? Color.exposed : Color.detailInk)
+                }
+                SettingsToggle(title: "登录时启动", isOn: Binding(get: { login }, set: { value in
                     do {
                         if value { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
                         login = SMAppService.mainApp.status == .enabled
@@ -159,7 +164,7 @@ struct MonitorSettings: View {
                     } catch { self.error = error.localizedDescription }
                 }))
             }
-        }.formStyle(.grouped).navigationTitle("设置").errorAlert($error)
+        }.errorAlert($error)
     }
 }
 
@@ -167,26 +172,26 @@ struct StatusMenu: View {
     @Bindable var monitor: Monitor
     @Binding var page: Page
     @State private var hovered: Page?
-    @Environment(\.openWindow) var openWindow
+    @Environment(\.openWindow) private var openWindow
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Wordmark()
-                Spacer()
-                Toggle("自动打码", isOn: $monitor.enabled).toggleStyle(.switch).controlSize(.small)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle(isOn: $monitor.enabled) {
+                    Text("复制时自动打码").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                }.toggleStyle(.switch)
+                status.font(.callout).fixedSize(horizontal: false, vertical: true)
+                if monitor.canUndo {
+                    Button("撤销，恢复原图") { monitor.undo() }
+                }
             }
-            if monitor.processing {
-                Label("处理中，请稍后粘贴", systemImage: "hourglass")
-            } else if !monitor.summary.isEmpty {
-                Text(monitor.summary).fixedSize(horizontal: false, vertical: true)
-                if monitor.canUndo { Button("撤销并恢复原图") { monitor.undo() } }
-            } else { Label(monitor.enabled ? "正在监听剪贴板图片" : "剪贴板监听已暂停", systemImage: monitor.symbol).foregroundStyle(.secondary).padding(.leading, 7) }
-            Divider()
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.sheet, in: RoundedRectangle(cornerRadius: 10))
+            .padding(10).background { PixelField() }
             VStack(spacing: 1) {
                 ForEach(Page.allCases, id: \.self) { item in
                     Button {
-                        page = item
-                        openWindow(id: "main")
+                        if item == .editor { openWindow(id: "main") }
+                        else { page = item; openWindow(id: SettingsWindow.id) }
                         NSApp.activate()
                     } label: {
                         MenuDestinationLabel(item: item, highlighted: hovered == item)
@@ -197,10 +202,23 @@ struct StatusMenu: View {
                         else if hovered == item { hovered = nil }
                     }
                 }
-            }.onDisappear { hovered = nil }
-            Divider()
-            Button("退出 VeilShot") { NSApp.terminate(nil) }.buttonStyle(.plain)
-        }.frame(width: 272).padding().tint(.veil)
+                Divider().padding(.vertical, 5)
+                Button { NSApp.terminate(nil) } label: {
+                    Text("退出 VeilShot").frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }.padding(8).onDisappear { hovered = nil }
+        }.frame(width: 288).tint(.brand)
+    }
+
+    @ViewBuilder private var status: some View {
+        if monitor.processing {
+            Label("正在打码，请先别粘贴", systemImage: "hourglass")
+        } else if !monitor.summary.isEmpty {
+            Text(monitor.summary).foregroundStyle(monitor.failed ? Color.exposed : Color.ink)
+        } else {
+            Text(monitor.enabled ? "正在等待你复制图片。" : "已关闭，复制的图片保持原样。").foregroundStyle(Color.detailInk)
+        }
     }
 }
 

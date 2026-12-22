@@ -4,75 +4,134 @@ import SwiftUI
 struct RuleSettings: View {
     @Bindable var prefs: Preferences
     @State private var editing: RedactRule?
-    @State private var advanced = false
     var body: some View {
-        Form {
-            Section("自定义规则") {
+        SettingsPage {
+            SettingsGroup(title: "自定义规则", footer: "修改后从下一张图片开始生效。") {
+                if prefs.rules.custom.isEmpty {
+                    Text("还没有自定义规则。可以添加公司名、项目代号等关键词。")
+                        .foregroundStyle(Color.detailInk).settingsCell()
+                }
                 ForEach(prefs.rules.custom) { rule in
-                    HStack {
-                        Toggle(rule.name, isOn: Binding(get: { rule.enabled }, set: { flag in
-                            prefs.update { config in
-                                if let i = config.custom.firstIndex(where: { $0.id == rule.id }) { config.custom[i].enabled = flag }
-                            }
-                        }))
-                        Spacer()
+                    SettingsRow(title: rule.name) {
                         Button("编辑") { editing = rule }.buttonStyle(.borderless)
                         Button("删除", systemImage: "trash", role: .destructive) {
                             prefs.update { $0.custom.removeAll { $0.id == rule.id } }
                         }.labelStyle(.iconOnly).buttonStyle(.borderless)
+                        Toggle(rule.name, isOn: Binding(get: { rule.enabled }, set: { flag in
+                            prefs.update { config in
+                                if let i = config.custom.firstIndex(where: { $0.id == rule.id }) { config.custom[i].enabled = flag }
+                            }
+                        })).settingsSwitch()
                     }
                 }
-                Button("添加规则", systemImage: "plus.circle") { editing = RedactRule(style: prefs.rules.style) }
+            } accessory: {
+                Button("添加规则", systemImage: "plus") { editing = RedactRule(style: prefs.rules.style) }
+                    .buttonStyle(.borderless).font(.callout)
             }
-            Section {
-                group("联系方式与网络", "at", [.contact, .email, .phoneCN, .phoneIntl, .ipv4, .ipv6, .macAddress, .url])
-                group("证件与账户", "person.text.rectangle", [.idCardCN, .bankCard, .licensePlateCN, .tracking])
-                group("密钥与令牌", "key", [.password, .jwt, .apiKeyPrefix, .longHex, .longBase64])
-                group("图像", "viewfinder", [.face, .qrCode, .barcode])
-            } header: { Text("内置规则") }
-                footer: { Text("展开分类可单独开关规则。修改后，从下一张图片开始生效。") }
-            Section {
-                DisclosureGroup("长串熵阈值", isExpanded: $advanced) {
-                    threshold("十六进制", prefs.binding(\.hexEntropy), 4)
-                    threshold("Base64", prefs.binding(\.base64Entropy), 6)
-                }
-            } header: { Text("高级") } footer: { if advanced { Text("提高阈值可减少误报，也可能漏掉部分密钥。") } }
-        }.formStyle(.grouped).navigationTitle("识别规则")
-            .sheet(item: $editing) { rule in RuleForm(prefs: prefs, rule: rule) }
+            group("联系方式", [.contact, .phoneCN, .phoneIntl, .email, .tracking])
+            group("证件与账户", [.idCardCN, .bankCard, .licensePlateCN])
+            group("密码与密钥", [.password, .apiKeyPrefix, .jwt, .longHex, .longBase64])
+            group("网络", [.url, .ipv4, .ipv6, .macAddress])
+            group("图像", [.face, .qrCode, .barcode])
+            SettingsGroup(title: "长串熵阈值", footer: "提高阈值可减少误报，也可能漏掉部分密钥。") {
+                threshold("十六进制", prefs.binding(\.hexEntropy), 4)
+                threshold("Base64", prefs.binding(\.base64Entropy), 6)
+            }
+        }
+        .sheet(item: $editing) { rule in RuleForm(prefs: prefs, rule: rule) }
     }
 
-    private func group(_ title: String, _ icon: String, _ rules: [BuiltInRule]) -> some View {
-        DisclosureGroup {
-            builtins(rules)
-        } label: {
-            HStack {
-                Image(systemName: icon).foregroundStyle(Color.veil)
-                    .frame(width: 30, height: 30)
-                    .background(Color.veil.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
-                    .accessibilityHidden(true)
-                Text(title).fontWeight(.medium)
-                Spacer()
-                let count = prefs.rules.enabled.intersection(rules).count
-                Text("\(count) / \(rules.count)").monospacedDigit().foregroundStyle(.secondary)
-                    .accessibilityLabel("已开启 \(count) 项，共 \(rules.count) 项")
-            }.padding(.vertical, 5)
+    private func group(_ title: String, _ rules: [BuiltInRule]) -> some View {
+        let all = prefs.rules.enabled.isSuperset(of: rules)
+        return SettingsGroup(title: title) {
+            ForEach(rules, id: \.self) { rule in
+                SettingsRow(title: rule.title, note: stackedSample(rule)) {
+                    #if os(macOS)
+                        RuleSample(rule: rule)
+                    #endif
+                    Toggle(rule.title, isOn: Binding(get: { prefs.rules.enabled.contains(rule) }, set: { flag in
+                        prefs.update {
+                            if flag { $0.enabled.insert(rule) } else { $0.enabled.remove(rule) }
+                        }
+                    })).settingsSwitch()
+                }
+            }
+        } accessory: {
+            Button(all ? "全部关闭" : "全部开启") {
+                prefs.update {
+                    if all { $0.enabled.subtract(rules) } else { $0.enabled.formUnion(rules) }
+                }
+            }.buttonStyle(.borderless).font(.callout)
+                .accessibilityLabel(title + (all ? "，全部关闭" : "，全部开启"))
         }
+    }
+
+    /// Phones are too narrow for the title and a full example on one line.
+    private func stackedSample(_ rule: BuiltInRule) -> String? {
+        #if os(iOS)
+            rule.sample.isEmpty ? nil : rule.sample
+        #else
+            nil
+        #endif
     }
 
     private func threshold(_ label: String, _ value: Binding<Double>, _ max: Double) -> some View {
-        VStack(alignment: .leading) {
-            Text("\(label) · \(value.wrappedValue, specifier: "%.1f")")
-            Slider(value: value, in: 0 ... max, step: 0.1).accessibilityLabel(label)
+        SettingsRow(title: label) {
+            HStack(spacing: 12) {
+                // Rounded here instead of using step, which draws a row of tick marks on macOS.
+                Slider(value: Binding(get: { value.wrappedValue }, set: { next in
+                    let rounded = (next * 10).rounded() / 10
+                    if rounded != value.wrappedValue { value.wrappedValue = rounded }
+                }), in: 0 ... max)
+                    .labelsHidden().accessibilityLabel(label).frame(maxWidth: 220)
+                Text("\(value.wrappedValue, specifier: "%.1f")").monospacedDigit()
+                    .foregroundStyle(Color.ink).frame(width: 30, alignment: .trailing)
+            }
         }
     }
+}
 
-    private func builtins(_ rules: [BuiltInRule]) -> some View {
-        ForEach(rules, id: \.self) { rule in
-            Toggle(rule.title, isOn: Binding(get: { prefs.rules.enabled.contains(rule) }, set: { flag in
-                prefs.update {
-                    if flag { $0.enabled.insert(rule) } else { $0.enabled.remove(rule) }
+#if os(macOS)
+    /// An example of what a rule catches.
+    private struct RuleSample: View {
+        let rule: BuiltInRule
+        var body: some View {
+            Group {
+                switch rule {
+                case .face: Image(systemName: "person.crop.square")
+                case .qrCode: Image(systemName: "qrcode")
+                case .barcode: Image(systemName: "barcode")
+                default: Text(verbatim: rule.sample).lineLimit(1)
                 }
-            }))
+            }
+            .font(.callout.monospacedDigit()).foregroundStyle(Color.detailInk)
+            .accessibilityHidden(true)
+        }
+    }
+#endif
+
+private extension BuiltInRule {
+    /// Fictitious values from documentation ranges.
+    var sample: String {
+        switch self {
+        case .contact: "收件人 张三"
+        case .tracking: "SF1234567890123"
+        case .macAddress: "00:00:5E:00:53:01"
+        case .email: "demo@example.org"
+        case .phoneCN: "138 0013 8000"
+        case .phoneIntl: "+1 202 555 0143"
+        case .ipv4: "192.0.2.10"
+        case .ipv6: "2001:db8::1"
+        case .url: "www.example.org"
+        case .idCardCN: "11010519491231002X"
+        case .bankCard: "4111 1111 1111 1111"
+        case .licensePlateCN: "京A·12345"
+        case .password: "correct-horse"
+        case .jwt: "eyJhbGciOiJI…"
+        case .apiKeyPrefix: "sk-example-key"
+        case .longHex: "9f86d081884c…"
+        case .longBase64: "ZXhhbXBsZSBr…"
+        case .face, .qrCode, .barcode: ""
         }
     }
 }
@@ -135,31 +194,5 @@ private struct RuleForm: View {
         .frame(width: 450, height: 430)
         #endif
         .errorAlert($error)
-    }
-}
-
-struct DefaultsSection: View {
-    let prefs: Preferences
-    var body: some View {
-        #if CLOUD_RULES
-            Section {
-                Toggle("iCloud 同步规则", isOn: Binding(get: { prefs.syncing }, set: { prefs.setSync($0) }))
-            } footer: {
-                Text("包括自定义关键词与正则。开启时优先使用已有云端规则，不同步图片或历史。")
-            }
-        #endif
-        Section("打码") {
-            Picker("默认保护模式", selection: Binding(get: { prefs.mode }, set: { prefs.mode = $0 })) {
-                ForEach(ProtectionMode.allCases, id: \.self) { Text($0.title).tag($0) }
-            }.pickerStyle(.segmented)
-            Text(prefs.mode.hint).font(.callout).foregroundStyle(.secondary)
-            Picker("默认样式", selection: Binding(get: { prefs.mode.resolvedStyle(prefs.rules.style) }, set: { style in prefs.update { $0.style = style } })) {
-                StyleOptions(mode: prefs.mode)
-            }
-            LabeledContent("打码颜色") { MaskPalette(selection: prefs.binding(\.color)) }
-            Toggle("遮蔽命中内容所在的整行", isOn: prefs.binding(\.wholeLine))
-            Text("新图片使用这里的设置。安全和极致模式支持色块、圆角色块和马克笔，其他样式自动改为色块。")
-                .font(.callout).foregroundStyle(.secondary)
-        }
     }
 }

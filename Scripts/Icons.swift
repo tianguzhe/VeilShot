@@ -94,66 +94,6 @@ struct Art {
         CGImageDestinationAddImage(dest, c.makeImage()!, nil)
         precondition(CGImageDestinationFinalize(dest))
     }
-
-    func welcome() {
-        layer {
-            c.translateBy(x: 106, y: -21); c.rotate(by: 0.105); c.scaleBy(x: 0.21, y: 0.21)
-            ghost()
-        }
-        layer {
-            c.translateBy(x: 65, y: 126); c.rotate(by: -0.07)
-            let paper = box(0, 0, 250, 115, 18)
-            layer { shadow(16, 12, alpha: 0.19); fill(paper, 0xC1C8EE) }
-            gradient(paper, [0xFFFFFF, 0xF4F6FF])
-            c.addPath(paper); c.setLineWidth(1.3); c.setStrokeColor(rgb(0xCDD3F4)); c.strokePath()
-            let portrait = box(15, 16, 78, 83, 11)
-            gradient(portrait, [0xA9CDFE, 0xEAEDFD])
-            layer {
-                c.addPath(portrait); c.clip()
-                fill(box(32, 29, 28, 28, 14), 0xFFF9C3)
-                for (x, y, t) in [(78, 53, 0x777CEE), (28, 62, 0x4440AC)] {
-                    layer {
-                        c.translateBy(x: CGFloat(x), y: CGFloat(y)); c.rotate(by: .pi / 4)
-                        fill(box(0, 0, 92, 92, 10), t)
-                    }
-                }
-            }
-            fill(box(111, 23, 73, 9, 4.5), 0x2B3061)
-            fill(box(111, 79, 100, 7, 3.5), 0xCBCFE6)
-            for (row, values) in [[2, 1, 3, 2, 4, 5, 1, 3, 4, 1, 3, 2], [3, 5, 2, 4, 1, 3, 2, 1, 5, 2, 4, 1]].enumerated() {
-                for (col, v) in values.enumerated() {
-                    fill(box(CGFloat(111 + col * 10), CGFloat(45 + row * 10), 10.3, 10.3, 0), [0, 0x5945DF, 0x8791FF, 0x393BBB, 0xADB8FF, 0x7563F8][v])
-                }
-            }
-            let selection = box(106, 40, 130, 30, 2)
-            c.setStrokeColor(rgb(0x5945DF)); c.setLineWidth(1.6); c.addPath(selection); c.strokePath()
-            for x: CGFloat in [106, 236] {
-                for y: CGFloat in [40, 70] {
-                    let knob = box(x - 3, y - 3, 6, 6, 1)
-                    fill(knob, 0xFFFFFF); c.addPath(knob); c.strokePath()
-                }
-            }
-        }
-        for (x, y, r, t) in [(90, 83, 14, 0x8278FF), (315, 53, 10, 0x8F86F5), (53, 185, 6, 0x8D97ED), (327, 213, 9, 0x42CCA9)] {
-            layer {
-                c.translateBy(x: CGFloat(x), y: CGFloat(y))
-                c.scaleBy(x: CGFloat(r), y: CGFloat(r))
-                let star = CGMutablePath()
-                star.move(to: .init(x: 0, y: -1))
-                for p in [CGPoint(x: 1, y: 0), CGPoint(x: 0, y: 1), CGPoint(x: -1, y: 0), CGPoint(x: 0, y: -1)] { star.addQuadCurve(to: p, control: .zero) }
-                fill(star, t)
-            }
-        }
-        layer {
-            c.translateBy(x: 280, y: 172); c.rotate(by: -0.13)
-            let cursor = CGMutablePath()
-            cursor.addLines(between: [.zero, .init(x: 8, y: 39), .init(x: 16, y: 28), .init(x: 25, y: 45), .init(x: 33, y: 41), .init(x: 24, y: 24), .init(x: 38, y: 23)])
-            cursor.closeSubpath()
-            c.setLineJoin(.round); c.setLineWidth(5); c.setStrokeColor(rgb(0xFFFFFF))
-            layer { shadow(4, 3); c.addPath(cursor); c.strokePath() }
-            fill(cursor, 0x171735)
-        }
-    }
 }
 
 func makeIcon(_ size: Int, mac: Bool, at url: URL) {
@@ -174,13 +114,15 @@ let shared = URL(fileURLWithPath: "Apps/Shared/Identity.xcassets")
 try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
 let metadata = ["author": "xcode", "version": 1] as [String: Any]
 try JSONSerialization.data(withJSONObject: ["info": metadata]).write(to: shared.appendingPathComponent("Contents.json"))
-for name in ["Welcome", "VeilMark"] {
+for name in ["Ghost", "VeilMark"] {
     let dir = shared.appendingPathComponent(name + ".imageset")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let file = dir.appendingPathComponent(name + ".png")
-    if name == "Welcome" {
-        let art = Art(width: 1200, height: 810, scale: 3)
-        art.welcome()
+    if name == "Ghost" {
+        // The mascot alone, cropped to its silhouette, for the apps to place behind a card.
+        let art = Art(width: 900, height: 800, scale: 1)
+        art.c.translateBy(x: -90, y: -100)
+        art.ghost()
         art.save(file)
     } else { makeIcon(256, mac: true, at: file) }
     let info: [String: Any] = ["info": metadata, "images": [["idiom": "universal", "filename": file.lastPathComponent, "scale": "1x"]]]

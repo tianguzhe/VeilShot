@@ -21,100 +21,167 @@ extension Color {
         #endif
     }
 
-    static let veil = adaptive(0x5148D9, 0xA9A5FF)
-    static let paper = adaptive(0xFAFAFF, 0x181925)
-    static let ink = adaptive(0x242641, 0xF3F3FD)
-    static let detailInk = adaptive(0x586078, 0xB5B6CF)
-    static let verified = adaptive(0x117455, 0x76E7C4)
+    // Sampled from the mascot: violet body light, navy visor, mint eyes.
+    static let brand = adaptive(0x5145DC, 0xA9A5FF)
+    static let desk = adaptive(0xECECF7, 0x171729)
+    static let sheet = adaptive(0xFFFFFF, 0x24243B)
+    static let ink = adaptive(0x1D1C3F, 0xF3F3FD)
+    static let detailInk = adaptive(0x5A5C7A, 0xB4B5D0)
+    static let verified = adaptive(0x0F7657, 0x85FBE3)
+    static let exposed = adaptive(0xC5323B, 0xFF8F86)
+    static let field = adaptive(0xE4E3FD, 0x262450)
+    static let visor = Color(red: 0x16 / 255, green: 0x16 / 255, blue: 0x34 / 255)
+    static let eye = Color(red: 0xBD / 255, green: 1, blue: 0xF0 / 255)
+}
+
+/// The mosaic trailing off the mascot's visor. It scatters across empty screens and,
+/// at full coverage, stands in for an image that has not been masked yet.
+struct PixelField: View {
+    var full = false
+    var body: some View {
+        Canvas { context, size in
+            let side: CGFloat = 24
+            let columns = Int(ceil(size.width / side)), rows = Int(ceil(size.height / side))
+            for column in 0 ..< columns {
+                for row in 0 ..< rows {
+                    // A fixed hash keeps the pattern still while the window resizes.
+                    var hash = UInt64(column) << 32 | UInt64(row)
+                    hash = (hash ^ hash >> 30) &* 0xBF58_476D_1CE4_E5B9
+                    hash = (hash ^ hash >> 27) &* 0x94D0_49BB_1331_11EB
+                    hash ^= hash >> 31
+                    let noise = Double(hash & 1023) / 1023
+                    // Tiles thicken toward the bottom trailing corner.
+                    let reach = (Double(column) / Double(columns) + Double(row) / Double(rows)) * 0.6
+                    guard full || noise < (reach - 0.55) * 1.3 else { continue }
+                    let tile = Path(CGRect(x: CGFloat(column) * side, y: CGFloat(row) * side, width: side, height: side))
+                    context.fill(tile, with: .color(Color.brand.opacity(0.07 + Double(hash >> 20 & 3) * (full ? 0.09 : 0.06))))
+                }
+            }
+        }
+        .background(Color.field)
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+/// The mascot's visor, glancing side to side while Vision reads the image.
+struct ScanningVisor: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let tiles: [[Double]] = [[1, 0.7, 0.4], [0.8, 0.95, 0], [1, 0.6, 0.3], [0.7, 0.35, 0]]
+    var body: some View {
+        HStack(spacing: 0) {
+            UnevenRoundedRectangle(topLeadingRadius: 22, bottomLeadingRadius: 22).fill(Color.visor)
+                .frame(width: 112, height: 48)
+                .overlay {
+                    if reduceMotion { eyes } else {
+                        eyes.phaseAnimator([-16.0, 16.0]) { view, x in view.offset(x: x) }
+                            animation: { _ in .easeInOut(duration: 0.8).delay(0.25) }
+                    }
+                }
+            VStack(spacing: 0) {
+                ForEach(tiles.indices, id: \.self) { row in
+                    HStack(spacing: 0) {
+                        ForEach(0 ..< 3, id: \.self) { column in
+                            Rectangle().fill(row == 1 && column == 1 ? Color.eye : Color(red: 0.43, green: 0.39, blue: 0.96))
+                                .opacity(tiles[row][column]).frame(width: 12, height: 12)
+                        }
+                    }
+                }
+            }
+        }.accessibilityHidden(true)
+    }
+
+    private var eyes: some View {
+        HStack(spacing: 18) {
+            Capsule().fill(Color.eye).frame(width: 11, height: 24)
+            Capsule().fill(Color.eye).frame(width: 11, height: 24)
+        }
+    }
 }
 
 struct Wordmark: View {
     var body: some View {
-        HStack(spacing: 5) {
-            Image("VeilMark").resizable().interpolation(.high).frame(width: 38, height: 38)
+        HStack(spacing: 8) {
+            Image("VeilMark").resizable().interpolation(.high).frame(width: 30, height: 30)
                 .accessibilityHidden(true)
-            Text("VeilShot").font(.system(size: 20, weight: .bold, design: .rounded)).tracking(-0.5)
-                .foregroundStyle(Color.ink)
+            Text("VeilShot").font(.system(size: 17, weight: .semibold)).foregroundStyle(Color.ink)
         }
     }
 }
 
-struct PaperCanvas: View {
-    var welcome = false
+struct Card<Content: View>: View {
+    var active = false
+    @ViewBuilder let content: () -> Content
     var body: some View {
-        ZStack {
-            Color.paper
-            if welcome {
-                RadialGradient(colors: [Color.veil.opacity(0.095), .clear], center: UnitPoint(x: 0.5, y: 0.36), startRadius: 0, endRadius: 320)
+        content()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.sheet, in: RoundedRectangle(cornerRadius: 20))
+            .overlay {
+                RoundedRectangle(cornerRadius: 20)
+                    .strokeBorder(Color.brand.opacity(active ? 1 : 0.16), lineWidth: active ? 3 : 1)
             }
-            Canvas { context, size in
-                var dots = Path()
-                let spacing: CGFloat = 22
-                for x in stride(from: size.width.truncatingRemainder(dividingBy: spacing) / 2, to: size.width, by: spacing) {
-                    for y in stride(from: CGFloat(6), to: size.height, by: spacing) {
-                        dots.addEllipse(in: CGRect(x: x, y: y, width: 1.6, height: 1.6))
-                    }
-                }
-                context.fill(dots, with: .color(Color.detailInk.opacity(welcome ? 0.23 : 0.14)))
-            }
-            .mask {
-                if welcome {
-                    LinearGradient(colors: [.clear, .white, .white, .clear, .clear], startPoint: .top, endPoint: .bottom)
-                } else { Color.white }
-            }
-        }.allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
-struct Welcome<Actions: View>: View {
+/// The mascot looking over the top of a card. It rises when an image is about to land.
+struct PeekingCard<Content: View>: View {
+    var active = false
+    @ViewBuilder let content: () -> Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        VStack(spacing: -42) {
+            Image("Ghost").resizable().interpolation(.high).scaledToFit().frame(height: 150)
+                .offset(y: active && !reduceMotion ? -18 : 0)
+                .animation(reduceMotion ? nil : .spring(duration: 0.35, bounce: 0.4), value: active)
+                .accessibilityHidden(true)
+            Card(active: active, content: content)
+        }
+    }
+}
+
+struct Welcome<Actions: View, Footer: View>: View {
     let editor: Editor
     let prefs: Preferences
     var targeted = false
     @ViewBuilder let actions: () -> Actions
+    @ViewBuilder let footer: () -> Footer
 
     var body: some View {
         GeometryReader { proxy in
             ScrollView {
-                VStack(spacing: 0) {
-                    Spacer(minLength: 8)
-                    Image("Welcome").resizable().interpolation(.high).scaledToFit()
-                        .frame(maxWidth: 332, maxHeight: max(132, min(224, proxy.size.height * 0.34)))
-                        .accessibilityHidden(true)
-                    VStack(spacing: 9) {
-                        #if os(macOS)
-                            Text(targeted ? "松手开始打码" : "拖入图片，自动打码")
-                                .font(.system(size: 29, weight: .bold))
-                        #else
-                            Text("为图片打码").font(.largeTitle.bold())
-                        #endif
-                        Text("自动识别敏感信息，也可以手动框选").font(.body)
-                            .foregroundStyle(Color.detailInk)
-                    }.foregroundStyle(Color.ink).multilineTextAlignment(.center)
-                    actions().padding(.top, 26)
-                    Button { editor.loadExample(rules: prefs.rules, mode: prefs.mode) } label: {
-                        HStack(spacing: 5) {
-                            Text("试用示例图")
-                            Image(systemName: "arrow.right").font(.caption.bold())
-                        }.font(.callout.weight(.medium)).foregroundStyle(Color.veil)
-                            .padding(.horizontal, 10).frame(minHeight: 44).contentShape(Rectangle())
-                    }.buttonStyle(.plain).padding(.top, 4)
-                    Spacer(minLength: 12)
-                    Label("图片只在本机处理", systemImage: "lock.fill")
-                        .font(.footnote).foregroundStyle(Color.detailInk)
+                VStack(spacing: 12) {
+                    PeekingCard(active: targeted) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(title).font(.system(.largeTitle, weight: .semibold))
+                                .foregroundStyle(Color.ink)
+                            Text("手机号、邮箱、证件和密钥会自动找出并遮住，漏掉的可以自己框选。图片只在本机处理。")
+                                .font(.body).lineSpacing(3).foregroundStyle(Color.detailInk)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, 10)
+                            actions().padding(.top, 28)
+                            Button("用示例图试一下") { editor.loadExample(rules: prefs.rules, mode: prefs.mode) }
+                                .buttonStyle(.plain).foregroundStyle(Color.brand)
+                                .frame(minHeight: 44).contentShape(Rectangle())
+                                .padding(.top, 6)
+                        }
+                        .padding(.horizontal, 30).padding(.top, 30).padding(.bottom, 16)
+                    }
+                    footer()
                 }
-                .padding(.horizontal, 22).padding(.vertical, 22)
+                .frame(maxWidth: 520)
+                .padding(20)
                 .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
-        .background { PaperCanvas(welcome: true).ignoresSafeArea() }
-        .overlay {
-            if targeted {
-                RoundedRectangle(cornerRadius: 20).strokeBorder(Color.veil, lineWidth: 2)
-                    .background(Color.veil.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
-                    .padding(12).allowsHitTesting(false)
-            }
-        }
+        .background { PixelField().ignoresSafeArea() }
+    }
+
+    private var title: String {
+        #if os(macOS)
+            targeted ? "松手，开始打码" : "把图片拖到这里"
+        #else
+            "选张图片打码"
+        #endif
     }
 }
 
@@ -129,8 +196,8 @@ private struct SampleOrder: View {
             }
             Divider()
             HStack(spacing: 20) {
-                Image(systemName: "headphones").font(.system(size: 42)).foregroundStyle(Color.veil)
-                    .frame(width: 82, height: 82).background(Color.veil.opacity(0.09), in: RoundedRectangle(cornerRadius: 16))
+                Image(systemName: "headphones").font(.system(size: 42)).foregroundStyle(Color.brand)
+                    .frame(width: 82, height: 82).background(Color.brand.opacity(0.09), in: RoundedRectangle(cornerRadius: 16))
                 VStack(alignment: .leading, spacing: 8) {
                     Text("无线耳机").font(.system(size: 24, weight: .semibold))
                     Text("雾紫色   ×  1").font(.system(size: 19)).foregroundStyle(Color.detailInk)

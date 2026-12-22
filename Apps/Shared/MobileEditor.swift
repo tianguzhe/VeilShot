@@ -19,7 +19,9 @@
         var finish: (() -> Void)?
         @State private var item: PhotosPickerItem?
         @State private var showBoxes = false
+        @State private var showSettings = false
         @State private var saving = false
+        private let panelHeight: CGFloat = 292
         private var png: Data? { editor.png }
 
         var body: some View {
@@ -28,54 +30,64 @@
                     if editor.source == nil, !editor.busy, finish == nil {
                         Welcome(editor: editor, prefs: prefs) {
                             PhotosPicker(selection: $item, matching: .images) {
-                                Label("选择照片", systemImage: "photo").frame(minWidth: 170, minHeight: 32)
+                                Text("选择照片").frame(maxWidth: .infinity, minHeight: 30)
                             }.buttonStyle(.borderedProminent).controlSize(.large)
-                        }
+                        } footer: { EmptyView() }
                     } else {
                         GeometryReader { geo in
-                            ScrollView {
-                                VStack(spacing: 0) {
-                                    PreviewCanvas(editor: editor)
-                                        .padding(16)
-                                        .frame(height: max(232, geo.size.height - 245))
-                                        .background { PaperCanvas() }
-                                        .overlay(alignment: .bottom) { SavedNotice(editor: editor).padding(.bottom, 12) }
-                                    VStack(spacing: 10) {
-                                        ModePicker(editor: editor)
-                                        MaskControls(editor: editor)
-                                        if editor.source != nil, !editor.loading {
-                                            HStack {
-                                                ProtectionStatus(editor: editor)
-                                                Spacer(minLength: 4)
-                                                Button("明细 · \(editor.count)", systemImage: "list.bullet") { showBoxes = true }
-                                                    .font(.subheadline).fixedSize().frame(minHeight: 44)
+                            if geo.size.width >= 700 {
+                                HStack(spacing: 0) {
+                                    canvas
+                                    ScrollView {
+                                        VStack(alignment: .leading, spacing: 18) {
+                                            controls(showsFindings: true)
+                                            if ready {
+                                                Divider()
+                                                findings
                                             }
-                                            ViewThatFits(in: .horizontal) {
-                                                exportButtons.labelStyle(.titleAndIcon).fixedSize()
-                                                exportButtons.labelStyle(.iconOnly)
-                                            }
-                                        }
-                                    }.frame(maxWidth: 540).padding(.horizontal, 20).padding(.vertical, 14)
-                                }.frame(maxWidth: .infinity)
-                            }.scrollBounceBehavior(.basedOnSize)
+                                        }.padding(20)
+                                    }
+                                    .safeAreaInset(edge: .bottom) {
+                                        if ready { exportButtons.padding(20).background(Color.sheet) }
+                                    }
+                                    .frame(width: 340).background { Color.sheet.ignoresSafeArea() }
+                                }
+                            } else {
+                                // The panel scrolls away on short screens instead of crushing the image.
+                                ScrollView {
+                                    VStack(spacing: 0) {
+                                        canvas.frame(height: max(232, geo.size.height - panelHeight))
+                                        VStack(spacing: 8) {
+                                            controls(showsFindings: false)
+                                            if ready { exportButtons.padding(.top, 4) }
+                                        }.padding(.horizontal, 20).padding(.vertical, 14)
+                                            .frame(maxWidth: .infinity, minHeight: panelHeight, alignment: .top)
+                                            .background(Color.sheet)
+                                    }
+                                }.scrollBounceBehavior(.basedOnSize)
+                                    .background { Color.sheet.ignoresSafeArea() }
+                            }
                         }
                     }
                 }
-                .navigationTitle("编辑图片")
+                .navigationTitle("")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     if let finish { ToolbarItem(placement: .confirmationAction) { Button("完成", action: finish) } }
                     else if editor.source != nil || editor.busy { ToolbarItem(placement: .cancellationAction) { Button("关闭") { editor.reset(); item = nil } } }
-                    else { ToolbarItem(placement: .principal) { Wordmark() } }
+                    else {
+                        ToolbarItem(placement: .principal) { Wordmark() }
+                        ToolbarItem(placement: .primaryAction) {
+                            Button("设置", systemImage: "gearshape") { showSettings = true }
+                        }
+                    }
                 }
+                .sheet(isPresented: $showSettings) { MobileSettings(prefs: prefs) }
                 .sheet(isPresented: $showBoxes) {
                     NavigationStack {
                         List {
-                            if editor.boxes.isEmpty { Text("未检测到敏感信息，可在图片上拖动补框。") }
-                            Section {
-                                BoxRows(editor: editor)
-                            } footer: {
-                                Text(editor.mode.hint + (finish == nil ? "" : " 扩展长边最多 1600 像素。"))
+                            Section { findings } footer: {
+                                Text(editor.mode.hint + (finish == nil ? "" : "从分享菜单打码时，图片长边最多 1600 像素。"))
                             }
                         }.navigationTitle("遮蔽明细")
                             .toolbar { Button("完成") { showBoxes = false } }
@@ -97,25 +109,59 @@
                     self.item = nil
                 }
             }
-            .tint(.veil).errorAlert($editor.error)
+            .tint(.brand).errorAlert($editor.error)
+        }
+
+        private var ready: Bool { editor.source != nil && !editor.loading }
+
+        private var canvas: some View {
+            PreviewCanvas(editor: editor).padding(16)
+                .background { Color.desk.ignoresSafeArea(edges: [.top, .horizontal]) }
+                .overlay(alignment: .bottom) { SavedNotice(editor: editor).padding(.bottom, 12) }
+        }
+
+        private func controls(showsFindings: Bool) -> some View {
+            VStack(alignment: .leading, spacing: 8) {
+                if ready {
+                    HStack {
+                        ProtectionStatus(editor: editor).font(.subheadline)
+                        Spacer(minLength: 4)
+                        if !showsFindings {
+                            Button("查看 \(editor.count) 处") { showBoxes = true }
+                                .font(.subheadline.weight(.medium)).fixedSize().frame(minHeight: 44)
+                        }
+                    }
+                }
+                ModePicker(editor: editor)
+                StylePicker(editor: editor)
+                MaskColorPicker(editor: editor)
+            }
+        }
+
+        @ViewBuilder private var findings: some View {
+            if editor.boxes.isEmpty {
+                Text("没有发现敏感内容。在图片上拖动，框住要遮的地方。").foregroundStyle(Color.detailInk)
+            }
+            ForEach(editor.boxesTopDown) { FindingRow(editor: editor, box: $0) }
         }
 
         private var exportButtons: some View {
-            HStack(spacing: 12) {
-                Button("复制", systemImage: "doc.on.doc") {
+            HStack(spacing: 10) {
+                Button {
                     if let png {
                         UIPasteboard.general.setData(png, forPasteboardType: UTType.png.identifier)
                         History.shared.record(editor.boxes)
                         editor.notice = "已复制"
                     }
-                }.buttonStyle(.bordered)
-                Button("保存", systemImage: "square.and.arrow.down") { save() }.buttonStyle(.bordered)
+                } label: { Text("复制").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
+                Button { save() } label: { Text("保存").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
                 if let png {
                     ShareLink(item: PNGExport(data: png, record: { [boxes = editor.boxes] in History.shared.record(boxes) }), preview: SharePreview("VeilShot", image: Image(systemName: "photo"))) {
-                        Label("分享", systemImage: "square.and.arrow.up")
+                        Text("分享").frame(maxWidth: .infinity)
                     }.buttonStyle(.borderedProminent)
                 } else {
-                    Label("分享", systemImage: "square.and.arrow.up").foregroundStyle(.secondary)
+                    // Same footprint as the link, so the row does not jump while masks are redrawn.
+                    Button {} label: { Text("分享").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
                 }
             }.controlSize(.large).disabled(png == nil || editor.busy || saving)
         }
@@ -141,6 +187,24 @@
                     editor.notice = "已保存到相册"
                 } catch { editor.error = error.localizedDescription }
             }
+        }
+    }
+
+    private struct MobileSettings: View {
+        let prefs: Preferences
+        @Environment(\.dismiss) private var dismiss
+        var body: some View {
+            NavigationStack {
+                Form {
+                    Section {
+                        NavigationLink("识别规则") { RuleSettings(prefs: prefs).navigationTitle("识别规则") }
+                        NavigationLink("处理记录") { HistoryScreen().navigationTitle("处理记录") }
+                    }
+                    DefaultsSection(prefs: prefs)
+                }
+                .navigationTitle("设置").navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("完成") { dismiss() } }
+            }.tint(.brand)
         }
     }
 #endif
