@@ -1,0 +1,88 @@
+name: VeilShot
+options:
+  deploymentTarget:
+    macOS: '14.0'
+    iOS: '17.0'
+packages:
+  RedactKit:
+    path: Packages/RedactKit
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    SWIFT_STRICT_CONCURRENCY: complete
+    GENERATE_INFOPLIST_FILE: YES
+    MARKETING_VERSION: 1.0.0
+    CURRENT_PROJECT_VERSION: 1
+    INFOPLIST_KEY_CFBundleDisplayName: VeilShot
+    INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: 保存你选择导出的打码图片。
+targetTemplates:
+  base:
+    dependencies:
+      - package: RedactKit
+    sources: [Apps/Shared]
+targets:
+  VeilShotMac:
+    templates: [base]
+    type: application
+    platform: macOS
+    sources: [Apps/VeilShotMac]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: app.veilshot.mac
+      ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      PRODUCT_NAME: VeilShot
+      CODE_SIGN_IDENTITY: '-'
+      INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
+  VeilShotIOS:
+    templates: [base]
+    type: application
+    platform: iOS
+    sources: [Apps/VeilShotIOS]
+    settings:
+      CODE_SIGN_ENTITLEMENTS: Signing/iOS.entitlements
+      PRODUCT_BUNDLE_IDENTIFIER: app.veilshot.ios
+      ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      INFOPLIST_KEY_UILaunchScreen_Generation: YES
+      INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+      INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+    dependencies:
+      - target: VeilShotShare
+        embed: true
+  VeilShotShare:
+    templates: [base]
+    type: app-extension
+    platform: iOS
+    sources: [Apps/VeilShotShare]
+    settings:
+      CODE_SIGN_ENTITLEMENTS: Signing/iOS.entitlements
+      PRODUCT_BUNDLE_IDENTIFIER: app.veilshot.ios.share
+      INFOPLIST_KEY_CFBundleDisplayName: VeilShot 打码
+      APPLICATION_EXTENSION_API_ONLY: YES
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) SHARE_EXTENSION
+    info:
+      path: Apps/VeilShotShare/Info.plist
+      properties:
+        CFBundleDisplayName: VeilShot 打码
+        NSPhotoLibraryAddUsageDescription: 保存你选择导出的打码图片。
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsImageWithMaxCount: 1
+  VeilShotMacTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests/Mac]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: app.veilshot.mac.tests
+      TEST_HOST: $(BUILT_PRODUCTS_DIR)/VeilShot.app/Contents/MacOS/VeilShot
+      BUNDLE_LOADER: $(TEST_HOST)
+    dependencies:
+      - target: VeilShotMac
+schemes:
+  VeilShotMac:
+    build:
+      targets:
+        VeilShotMac: all
+    test:
+      targets: [VeilShotMacTests]

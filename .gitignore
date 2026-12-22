@@ -1,0 +1,18 @@
+.build/
+.swiftpm/
+*.xcodeproj/
+.DS_Store
+build/
+*.xcuserstate
+DerivedData/
+xcuserdata/
+
+# Local signing credentials and provisioning profiles
+*.p12
+*.p8
+*.key
+*.mobileprovision
+*.provisionprofile
+
+# Local copies of the external screenshot fixtures
+/bech/

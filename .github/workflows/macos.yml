@@ -1,0 +1,14 @@
+name: VeilShot
+on: [push, pull_request]
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen swiftformat
+      - run: swiftformat Apps Packages/RedactKit/Sources Packages/RedactKit/Tests Tests Scripts/Icons.swift --lint
+      - run: Scripts/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VeilShot-macOS
+          path: build/VeilShot.zip
